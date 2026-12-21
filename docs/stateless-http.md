@@ -25,8 +25,10 @@ messages. For a specific pending reply, `wait_for_messages` waits for up to 25 s
 Each wait is an active request. Avoid continuous wait loops. The local encrypted proxy can
 still serve explicit stdio subscriptions using repeated bounded remote waits.
 
-Upgrade installed hooks to 0.21.0.0 or later using [the upgrade procedure](upgrading.md).
-Earlier hooks require an MCP session ID and cannot complete a hosted inbox check.
+Upgrade installed hooks to 0.21.0.1 or later using [the upgrade procedure](upgrading.md).
+Versions before 0.21.0.0 require an MCP session ID. Version 0.21.0.1 dispatches at most
+three independent reads concurrently after registration, sharing one four-second network
+deadline. Encrypted hooks request a content-free inbox summary and skip notices.
 
 ## Human approval
 

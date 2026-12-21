@@ -86,47 +86,63 @@ export async function checkRemoteInbox(
     const registered: RegisterAgentOutput = parseHookRegistration(
       registrationResult["structuredContent"],
     );
-    const orchestratorResponse: JsonRpcExchange = await postJsonRpc({
-      body: {
-        jsonrpc: "2.0",
-        id: 3,
-        method: "tools/call",
-        params: { name: "get_orchestrator", arguments: {} },
-      },
-      headers,
-      timeoutMs: remainingTimeoutMs(deadline),
-      url: options.url,
-    });
+    const readOrchestrator: () => Promise<JsonRpcExchange> = (): Promise<JsonRpcExchange> =>
+      postJsonRpc({
+        body: {
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "get_orchestrator", arguments: {} },
+        },
+        headers,
+        timeoutMs: remainingTimeoutMs(deadline),
+        url: options.url,
+      });
+    const readInbox: () => Promise<JsonRpcExchange> = (): Promise<JsonRpcExchange> =>
+      postJsonRpc({
+        body: {
+          jsonrpc: "2.0",
+          id: 4,
+          method: "tools/call",
+          params:
+            options.e2ee === true
+              ? {
+                  name: "get_inbox_summary",
+                  arguments: { agent_id: identity.agentId, session_key: sessionKey },
+                }
+              : {
+                  name: "get_message_history",
+                  arguments: {
+                    after_sequence: afterSequence,
+                    agent_id: identity.agentId,
+                    generation: registered.agent.generation,
+                    limit: 100,
+                    unread_only: true,
+                  },
+                },
+        },
+        headers,
+        timeoutMs: remainingTimeoutMs(deadline),
+        url: options.url,
+      });
+    const readNotices: () => Promise<number> = (): Promise<number> =>
+      options.e2ee === true
+        ? Promise.resolve(0)
+        : openNoticeCount(identity, options, headers, deadline);
+    // Registration supplies the generation. The remaining reads are independent
+    // and share the original hook deadline. Keep one request at a time on a session.
+    const [orchestratorResponse, inboxResponse, noticeCount]: [
+      JsonRpcExchange,
+      JsonRpcExchange,
+      number,
+    ] =
+      sessionId === null
+        ? await Promise.all([readOrchestrator(), readInbox(), readNotices()])
+        : [await readOrchestrator(), await readInbox(), await readNotices()];
     const orchestratorToolResult: unknown = rpcResult(orchestratorResponse.body);
     const orchestration: HookOrchestrationState = isRecord(orchestratorToolResult)
       ? hookOrchestrationState(orchestratorToolResult["structuredContent"])
       : { kind: "unavailable" };
-    const inboxResponse: JsonRpcExchange = await postJsonRpc({
-      body: {
-        jsonrpc: "2.0",
-        id: 4,
-        method: "tools/call",
-        params:
-          options.e2ee === true
-            ? {
-                name: "get_inbox_summary",
-                arguments: { agent_id: identity.agentId, session_key: sessionKey },
-              }
-            : {
-                name: "get_message_history",
-                arguments: {
-                  after_sequence: afterSequence,
-                  agent_id: identity.agentId,
-                  generation: registered.agent.generation,
-                  limit: 100,
-                  unread_only: true,
-                },
-              },
-      },
-      headers,
-      timeoutMs: remainingTimeoutMs(deadline),
-      url: options.url,
-    });
     const toolResult: unknown = rpcResult(inboxResponse.body);
     if (!isRecord(toolResult)) throw new Error("Murmur returned an invalid tool result");
     if (options.e2ee === true) {
@@ -149,7 +165,6 @@ export async function checkRemoteInbox(
       afterSequence,
       orchestration,
     );
-    const noticeCount: number = await openNoticeCount(identity, options, headers, deadline);
     return {
       agentGeneration: registered.agent.generation,
       ...inbox,

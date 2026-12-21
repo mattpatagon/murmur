@@ -318,12 +318,9 @@ test("the installed E2E hook checks and retires its identity over stateless HTTP
       version: packageMetadata.version,
     };
     expect(clients).toEqual([hook, hook]);
-    expect(calls).toEqual([
-      "register_agent",
-      "get_orchestrator",
-      "get_inbox_summary",
-      "close_agent",
-    ]);
+    expect(calls[0]).toBe("register_agent");
+    expect(calls.slice(1, -1).sort()).toEqual(["get_inbox_summary", "get_orchestrator"]);
+    expect(calls.at(-1)).toBe("close_agent");
     expect(unexpectedRequests).toEqual([]);
     const retired: LocalE2eeVault = new LocalE2eeVault(vaultPath, process.platform);
     try {

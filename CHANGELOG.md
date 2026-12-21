@@ -2,6 +2,13 @@
 
 All notable changes to Murmur are documented in this file.
 
+## [0.21.0.1] - 2026-12-21
+
+### Fixed
+
+- Run independent stateless inbox, orchestration and notice checks concurrently after registration
+  so hosted SessionStart hooks can finish within their four-second network deadline.
+
 ## [0.21.0.0] - 2026-12-21
 
 ### Changed
@@ -470,31 +477,6 @@ All notable changes to Murmur are documented in this file.
   request capacity, process and database rate limits, a retained-tenant cap, least-privilege
   execution, forced RLS, and secret-free operator auditing.
 
-## [0.9.0.2] - 2026-08-31
-
-### Changed
-
-- Document equivalent Murmur coordination setups for repositories that use only `AGENTS.md`, only
-  `CLAUDE.md`, or both instruction files.
-
-## [0.9.0.1] - 2026-08-31
-
-### Changed
-
-- Use hosted Murmur at `https://api.usemurmur.dev/mcp` as the default documented setup path and provide copy-ready `AGENTS.md` and `CLAUDE.md` coordination instructions for coding agents.
-
-## [0.9.0.0] - 2026-08-20
-
-### Added
-
-- Submit durable issues and feature requests to Murmur maintainers through the new `submit_feedback` MCP tool, with explicit submission types, repository context, stable reporter attribution, and optional idempotency keys.
-- Persist feedback in SQLite and tenant-isolated PostgreSQL with bounded retention, append-only runtime permissions, forced row-level security, and migration coverage from every supported schema version.
-
-### Security
-
-- Keep maintainer-readable feedback available across all message-encryption states while warning callers not to include credentials, secrets, private message content, or vulnerability details.
-- Enforce per-tenant feedback quotas, safe error normalization, cross-tenant write denial, and serialized idempotent retries under concurrent hosted requests.
-
 ## Earlier releases
 
-See the [0.1.0.0–0.8.0.0 release history](docs/changelog-early-releases.md).
+See the [0.1.0.0–0.9.0.2 release history](docs/changelog-early-releases.md).
