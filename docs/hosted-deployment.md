@@ -172,8 +172,10 @@ concurrency group. It performs these phases in order:
    compatibility of retained revisions, install the CA, apply migrations, enable [owner capacity](owner-capacity.md),
    and run the shared PostgreSQL suite. Deployment does not invoke global expiry
    pruning; existing retained data and overfull storage ledgers are preserved.
-3. Build an image tagged with the Git commit SHA and push it to Artifact
-   Registry.
+3. Build for Linux amd64. Push the complete build under `index-<commit SHA>` to
+   preserve its attestations, then publish the Linux amd64 manifest under the full
+   commit SHA. Cloud Run records this platform digest for the next rollout's
+   revision compatibility check.
 4. Inspect enabled runtime-secret versions. Reuse a valid `murmur_app`
    credential, recover an interrupted credential rotation, or create and apply
    a new random runtime password.

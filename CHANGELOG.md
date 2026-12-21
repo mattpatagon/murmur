@@ -2,6 +2,13 @@
 
 All notable changes to Murmur are documented in this file.
 
+## [0.21.0.2] - 2026-12-21
+
+### Fixed
+
+- Publish the Cloud Run platform manifest under the source commit tag so subsequent deployments
+  can verify retained revisions. Keep the full build and attestations under a separate index tag.
+
 ## [0.21.0.1] - 2026-12-21
 
 ### Fixed

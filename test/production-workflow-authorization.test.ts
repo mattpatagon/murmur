@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
+import process from "node:process";
 
 function property(value: unknown, name: string): unknown {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -53,3 +55,49 @@ test("every production deploy uses request-based CPU and scales to zero", (): vo
   }
   expect(deployments).toBe(2);
 });
+
+test.skipIf(process.platform === "win32")(
+  "the production SHA identifies the Cloud Run image even when Docker builds an attested index",
+  (): void => {
+    const workflow: unknown = Bun.YAML.parse(
+      readFileSync(new URL("../.github/workflows/deploy.yml", import.meta.url), "utf8"),
+    );
+    const steps: unknown = property(property(property(workflow, "jobs"), "deploy"), "steps");
+    if (!Array.isArray(steps)) throw new Error("Expected deployment steps");
+    const push: unknown = steps.find(
+      (step: unknown): boolean => property(step, "name") === "Push production image",
+    );
+    const script: unknown = property(push, "run");
+    if (typeof script !== "string") throw new Error("Expected image publication script");
+    // Model Docker's default index push and explicit platform selection without registry access.
+    const registry: string = `
+    PATH=/no-external-commands
+    gcloud() { :; }
+    docker() {
+      case "$1" in
+        tag) [[ "$2" == "$IMAGE" ]] && alias_image="$3" ;;
+        push)
+          if [[ "$2" == "--platform" && "$3" == "linux/amd64" ]]; then
+            printf '%s runtime\\n' "$4"
+          elif [[ "$2" == "$IMAGE" || "$2" == "$alias_image" ]]; then
+            printf '%s index\\n' "$2"
+          else
+            return 1
+          fi ;;
+        *) return 1 ;;
+      esac
+    }
+  `;
+    const sha: string = "a".repeat(40);
+    const result: SpawnSyncReturns<string> = spawnSync("bash", ["-c", registry + script], {
+      encoding: "utf8",
+      env: { GITHUB_SHA: sha, IMAGE: `registry/service:${sha}`, REGION: "test" },
+      timeout: 5_000,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim().split("\n")).toEqual([
+      `registry/service:index-${sha} index`,
+      `registry/service:${sha} runtime`,
+    ]);
+  },
+);
