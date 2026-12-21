@@ -116,7 +116,7 @@ jobs:
         run: |
           set -euo pipefail
           image="$REGION-docker.pkg.dev/$PROJECT_ID/$ARTIFACT_REPOSITORY/$SERVICE:$GITHUB_SHA"
-          docker build --build-arg MURMUR_RELEASE_REVISION="$GITHUB_SHA" --tag "$image" .
+          docker build --platform linux/amd64 --build-arg MURMUR_RELEASE_REVISION="$GITHUB_SHA" --tag "$image" .
           echo "IMAGE=$image" >> "$GITHUB_ENV"
 
       - name: Refresh authentication for image push
@@ -131,7 +131,12 @@ jobs:
         run: |
           set -euo pipefail
           gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
-          docker push "$IMAGE"
+          # Preserve BuildKit attestations, then bind the source tag to the
+          # platform manifest Cloud Run records for revision preservation.
+          index="${IMAGE%:*}:index-$GITHUB_SHA"
+          docker tag "$IMAGE" "$index"
+          docker push "$index"
+          docker push --platform linux/amd64 "$IMAGE"
 
       - name: Refresh authentication for deploy
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
