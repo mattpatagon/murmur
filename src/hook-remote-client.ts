@@ -49,7 +49,6 @@ export async function checkRemoteInbox(
   });
   rpcResult(initialize.body);
   const sessionId: string | null = initialize.response.headers.get("mcp-session-id");
-  if (sessionId === null) throw new Error("Murmur did not create an MCP session");
   const headers: Headers = requestHeaders(identity, options.token, sessionId);
   try {
     await postJsonRpc({
@@ -199,6 +198,7 @@ async function openNoticeCount(
 }
 
 async function closeRemoteSession(url: string, headers: Headers, deadline: number): Promise<void> {
+  if (!headers.has("mcp-session-id")) return;
   await fetch(url, {
     headers,
     method: "DELETE",
@@ -236,7 +236,6 @@ export async function endRemoteAgentSession(
   });
   rpcResult(initialize.body);
   const sessionId: string | null = initialize.response.headers.get("mcp-session-id");
-  if (sessionId === null) throw new Error("Murmur did not create an MCP session");
   const headers: Headers = requestHeaders(identity, options.token, sessionId);
   try {
     await postJsonRpc({

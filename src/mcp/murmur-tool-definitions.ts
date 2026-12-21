@@ -107,7 +107,7 @@ function dataTools(): Tool[] {
     toolDefinition(
       "send_message",
       "Send agent message",
-      "Persist a message in another agent's inbox and trigger its subscribed MCP resource update. Repository, branch, and client context are filled from the call or launching agent; all three are required.",
+      "Persist a message in another agent's inbox. Repository, branch, and client context are filled from the call or launching agent; all three are required.",
       SendMessageInputSchema,
       SendMessageOutputSchema,
       {
@@ -159,7 +159,7 @@ function dataTools(): Tool[] {
     toolDefinition(
       "wait_for_messages",
       "Wait for agent messages",
-      "Compatibility fallback for hosts that do not surface resource subscriptions. Wait for inbox messages for up to 25 seconds; every successfully returned message is marked read before the response, and supplying session_key renews that named lease.",
+      "Wait for inbox messages for up to 25 seconds during active work. Every successfully returned message is marked read before the response. Supplying session_key renews that named lease.",
       WaitForMessagesInputSchema,
       WaitForMessagesOutputSchema,
       {

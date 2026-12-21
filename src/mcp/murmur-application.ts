@@ -85,6 +85,7 @@ export type MurmurApplicationDependencies = {
   readonly revalidatePrincipal?: (() => Promise<boolean>) | undefined;
   readonly repositoryName: RepositoryName | null;
   readonly reserveProcessingCapacity?: (() => (() => void) | null) | undefined;
+  readonly resourceNotifications?: boolean;
   readonly store: MessageStore | null;
   readonly tenantOnboardingEnabled?: boolean;
   readonly upgradeChecker?: MurmurUpgradeChecker | undefined;
@@ -113,6 +114,7 @@ export class MurmurApplication {
   private readonly repositoryName: RepositoryName | null;
   private readonly revalidatePrincipal: () => Promise<boolean>;
   private readonly resources: MurmurInboxResources;
+  private readonly resourceNotifications: boolean;
   private readonly store: MessageStore | null;
   private readonly tools: Tool[];
   private readonly tenantOnboardingEnabled: boolean;
@@ -146,13 +148,14 @@ export class MurmurApplication {
     this.store = dependencies.store;
     this.tenantOnboardingEnabled = dependencies.tenantOnboardingEnabled === true;
     this.upgradeChecker = dependencies.upgradeChecker ?? defaultMurmurUpgradeChecker;
+    this.resourceNotifications = dependencies.resourceNotifications ?? true;
     this.tools = this.createTools();
     this.exposedToolNames = new Set<string>(this.tools.map((tool: Tool): string => tool.name));
     this.server = new RequestProcessingServer(
       { name: "murmur", version: SERVER_VERSION },
       {
         capabilities: {
-          resources: { listChanged: true, subscribe: true },
+          resources: this.resourceNotifications ? { listChanged: true, subscribe: true } : {},
           tools: {},
         },
         instructions: this.serverInstructions(),
@@ -172,7 +175,7 @@ export class MurmurApplication {
       dependencies.closeStoreOnClose !== false,
     );
     this.registerRequestHandlers();
-    this.resources.registerHandlers();
+    this.resources.registerHandlers(this.resourceNotifications);
     this.server.onclose = (): void => {
       void this.closeApplicationResources().catch((error: unknown): void => {
         logSafeError("Murmur resource shutdown failed", error);
@@ -199,7 +202,9 @@ export class MurmurApplication {
       "submit_feedback is maintainer-readable plaintext, including under E2E; never include credentials, secrets, private content, vulnerability details, or sensitive production data. Report vulnerabilities privately at https://github.com/mattpatagon/murmur/security/advisories/new. " +
       "check_for_upgrades is read-only. Administrative changes require human elicitation or murmur admin; never approve for the human or give a worker administrator credentials. " +
       "Authenticated token bindings select orchestration server-side; request context and registration metadata cannot override them. " +
-      "Subscribe to murmur://inbox/{agent_id}; after a notification or reconnect, read the durable inbox. " +
+      (this.resourceNotifications
+        ? "Subscribe to murmur://inbox/{agent_id}; after a notification or reconnect, read the durable inbox. "
+        : "Read the durable inbox with get_messages or murmur://inbox/{agent_id}. Use wait_for_messages only for bounded active waits. This connection has no push subscriptions. For hosted changes use murmur admin or initialize a dedicated form-capable admin connection with X-Murmur-Approval-Session set to 1. ") +
       `Messages expire automatically after ${RETENTION_DAYS} days. MCP notifications do not themselves guarantee that a host starts a new model turn. `;
     if (
       this.orchestrationEnabled &&
@@ -293,8 +298,9 @@ export class MurmurApplication {
         branchName: this.branchName,
         client: this.client,
         legacyMessageShape: this.usesLegacyHookMessageShape(),
-        notifyResourceListChanged: async (): Promise<void> =>
-          await this.server.sendResourceListChanged(),
+        notifyResourceListChanged: async (): Promise<void> => {
+          if (this.resourceNotifications) await this.server.sendResourceListChanged();
+        },
         recordRepositoryDivergence: this.onRepositoryDivergence,
         repositoryName: this.repositoryName,
         senderAuthority: this.senderAuthority(),

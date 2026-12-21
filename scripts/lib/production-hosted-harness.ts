@@ -21,7 +21,7 @@ const UnknownRecordSchema: z.ZodRecord<z.ZodString, z.ZodUnknown> = z.record(
 export type ProductionHarness = {
   readonly clientName: AgentClientName;
   readonly repositoryName: string;
-  readonly sessionId: string;
+  readonly sessionId: string | null;
   readonly token: string;
   readonly url: URL;
 };
@@ -66,15 +66,42 @@ function headers(
     Accept: "application/json, text/event-stream",
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
+    "MCP-Protocol-Version": LATEST_PROTOCOL_VERSION,
     "X-Murmur-Branch": "production-canary",
     "X-Murmur-Client": clientName,
     "X-Murmur-Repository": repositoryName,
   });
-  if (sessionId !== null) {
-    result.set("MCP-Protocol-Version", LATEST_PROTOCOL_VERSION);
-    result.set("Mcp-Session-Id", sessionId);
-  }
+  if (sessionId !== null) result.set("Mcp-Session-Id", sessionId);
   return result;
+}
+
+export async function verifyNoIdleStream(harness: ProductionHarness): Promise<void> {
+  const requestHeaders: Headers = headers(
+    harness.token,
+    harness.sessionId,
+    harness.clientName,
+    harness.repositoryName,
+  );
+  requestHeaders.set("Accept", "text/event-stream");
+  const response: Response = await fetch(harness.url, {
+    headers: requestHeaders,
+    method: "GET",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (response.body !== null) await response.body.cancel();
+  assertCondition(response.status === 405, "Expected HTTP 405 for idle MCP streams");
+}
+
+async function requireStatelessResponse(response: Response, notification: boolean): Promise<void> {
+  if (!response.ok) return; // Preserve the capacity retry path in responsePayload.
+  const mediaType: string = (response.headers.get("content-type") ?? "").split(";", 1)[0] ?? "";
+  const expected: boolean = notification
+    ? response.status === 202
+    : response.status === 200 && mediaType.trim().toLowerCase() === "application/json";
+  if (expected && !response.headers.has("mcp-session-id")) return;
+  if (response.body !== null) await response.body.cancel();
+  throw new Error("Expected a stateless MCP response");
 }
 
 async function responsePayload(response: Response): Promise<unknown> {
@@ -111,10 +138,13 @@ async function post(
   clientName: AgentClientName,
   repositoryName: string,
   body: Record<string, unknown>,
+  approval: boolean = false,
 ): Promise<Response> {
+  const requestHeaders: Headers = headers(token, sessionId, clientName, repositoryName);
+  if (approval) requestHeaders.set("X-Murmur-Approval-Session", "1");
   return await fetch(url, {
     body: JSON.stringify(body),
-    headers: headers(token, sessionId, clientName, repositoryName),
+    headers: requestHeaders,
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(180_000),
@@ -132,28 +162,41 @@ export async function connectProductionHarness(
   url: URL,
   token: string,
   name: string,
+  transport: "approval" | "stateless" = "approval",
   clientName: AgentClientName = "codex",
   repositoryName: string = "mattpatagon/murmur",
 ): Promise<ProductionHarness> {
   return await retry(async (): Promise<ProductionHarness> => {
-    const response: Response = await post(url, token, null, clientName, repositoryName, {
-      id: 1,
-      jsonrpc: "2.0",
-      method: "initialize",
-      params: {
-        capabilities: { elicitation: { form: {} } },
-        clientInfo: { name, version: "1.0.0" },
-        protocolVersion: LATEST_PROTOCOL_VERSION,
+    const response: Response = await post(
+      url,
+      token,
+      null,
+      clientName,
+      repositoryName,
+      {
+        id: 1,
+        jsonrpc: "2.0",
+        method: "initialize",
+        params: {
+          capabilities: { elicitation: { form: {} } },
+          clientInfo: { name, version: "1.0.0" },
+          protocolVersion: LATEST_PROTOCOL_VERSION,
+        },
       },
-    });
+      transport === "approval",
+    );
+    if (transport === "stateless") await requireStatelessResponse(response, false);
     envelopeResult(await responsePayload(response));
     const sessionId: string | null = response.headers.get("mcp-session-id");
-    assertCondition(sessionId !== null, "Murmur initialization omitted a session ID");
+    if (transport === "approval") {
+      assertCondition(sessionId !== null, "Murmur approval initialization omitted a session ID");
+    }
     await retry(async (): Promise<void> => {
       const initialized: Response = await post(url, token, sessionId, clientName, repositoryName, {
         jsonrpc: "2.0",
         method: "notifications/initialized",
       });
+      if (sessionId === null) await requireStatelessResponse(initialized, true);
       await responsePayload(initialized);
     });
     return { clientName, repositoryName, sessionId, token, url };
@@ -170,6 +213,7 @@ async function rpc(harness: ProductionHarness, body: Record<string, unknown>): P
       harness.repositoryName,
       body,
     );
+    if (harness.sessionId === null) await requireStatelessResponse(response, false);
     const params: unknown = body["params"];
     const parsed: z.ZodSafeParseResult<{
       readonly name: string;
@@ -275,6 +319,7 @@ export async function closeProductionHarnesses(
   const signal: AbortSignal = AbortSignal.timeout(20_000);
   const failures: Error[] = [];
   for (const harness of harnesses) {
+    if (harness.sessionId === null) continue;
     try {
       await retry(async (): Promise<void> => {
         const response: Response = await fetch(harness.url, {

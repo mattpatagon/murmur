@@ -22,6 +22,8 @@ method/tool, principal kind, tenant/role after authentication, and independent o
 authentication, request/stream capacity, rate-limit, session lookup, and session capacity outcomes.
 A `response_finish` field distinguishes completed, cancelled, failed, and bodyless responses;
 `stream_rotated` records application-directed SSE rotation without exposing the session identifier.
+On the managed endpoint a GET to `/mcp` normally records 405 without authentication or stream
+admission. Expect no stream rotation and no session lookup for ordinary stateless POSTs.
 A validated client `x-request-id` is retained separately as `client_request_id`; it never replaces
 the server ID.
 Server errors use severity `ERROR`; successful and client-rejected requests use `INFO`.

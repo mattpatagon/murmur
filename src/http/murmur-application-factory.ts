@@ -29,6 +29,7 @@ export type HostedApplicationRequest = {
   readonly principal: HostedPrincipal;
   readonly repositoryName: RepositoryName | null;
   readonly reserveProcessingCapacity?: (() => (() => void) | null) | undefined;
+  readonly resourceNotifications?: boolean;
   readonly store: MessageStore;
   readonly token: string;
 };
@@ -109,6 +110,7 @@ export async function createHostedMurmurApplication(
     },
     repositoryName: request.repositoryName,
     reserveProcessingCapacity: request.reserveProcessingCapacity,
+    resourceNotifications: request.resourceNotifications ?? true,
     store: tenantStore,
     tenantOnboardingEnabled: request.authenticator.tenantOnboardingEnabled,
   });

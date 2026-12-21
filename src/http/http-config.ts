@@ -49,6 +49,7 @@ export type HttpServerConfig = {
   readonly registrationRateLimitPerMinute: number;
   readonly requestedPort: number;
   readonly sessionIdleMs: number;
+  readonly statelessHttp: boolean;
   readonly tenantRateLimitPerMinute: number;
 };
 
@@ -87,6 +88,7 @@ const DEFAULTS: HttpDefaults = {
   rateLimitPerMinute: 600,
   registrationRateLimitPerMinute: 10,
   sessionIdleMs: 15 * 60 * 1_000,
+  statelessHttp: false,
   tenantRateLimitPerMinute: 3_000,
 };
 
@@ -313,6 +315,11 @@ export function parseHttpServerConfig(environment: NodeJS.ProcessEnv): HttpServe
       "MURMUR_SESSION_IDLE_MS",
       DEFAULTS.sessionIdleMs,
     ),
+    statelessHttp:
+      environment["MURMUR_STATELESS_HTTP"] === undefined ||
+      environment["MURMUR_STATELESS_HTTP"] === ""
+        ? DEFAULTS.statelessHttp
+        : z.enum(["0", "1"]).parse(environment["MURMUR_STATELESS_HTTP"]) === "1",
     tenantRateLimitPerMinute: positiveIntegerEnvironment(
       environment,
       "MURMUR_TENANT_RATE_LIMIT_PER_MINUTE",

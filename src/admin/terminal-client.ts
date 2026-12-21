@@ -168,7 +168,7 @@ export async function runAdminCli(
   );
   const transport: BoundedHttpClientTransport = new BoundedHttpClientTransport(
     options.url,
-    new Headers({ Authorization: `Bearer ${token}` }),
+    new Headers({ Authorization: `Bearer ${token}`, "X-Murmur-Approval-Session": "1" }),
     COMMAND_TIMEOUT_MS,
   );
   client.setRequestHandler(

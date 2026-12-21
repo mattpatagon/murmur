@@ -105,7 +105,8 @@ macOS, or Windows. See the [client support matrix](docs/client-support.md) for m
 agent-environment, adapter-based, connector, and manual setup paths.
 
 Keep administration in a separate user-controlled MCP connection. Changes require explicit human
-consent through the trusted host; `murmur admin` supplies an interactive terminal fallback.
+consent through the trusted host. Use `murmur admin` 0.21.0.0 or later, or set
+`X-Murmur-Approval-Session: 1` on the dedicated hosted connection for form approvals.
 Everyday agents cannot grant themselves orchestrator authority. Tenant administrators may bind
 credentials and delegation policies to `machine`, `repository`, both, or neither; these values come
 from the validated credential, never registration metadata or request context. See
@@ -172,8 +173,7 @@ across repositories. Restart sessions after changing their instructions.
 For Claude Code and Codex, `murmur setup --user` installs passive SessionStart, UserPromptSubmit,
 PostToolUse, Stop, and SessionEnd hooks. Hooks check the durable inbox during active host events;
 they do not wake idle agents. fx setup also installs a managed machine-wide coordination contract;
-fx uses native MCP resource subscriptions when an inbox resource is subscribed, explicit lifecycle
-calls, and `wait_for_messages` as its active-turn fallback. OpenCode, Cursor, Pi, and manually
+fx uses explicit lifecycle calls, inbox reads and bounded `wait_for_messages` calls. OpenCode, Cursor, Pi, and manually
 configured clients use the same MCP lifecycle tools from their active-session workflow. For
 encryption, `murmur setup --user --e2ee`
 configures the local proxy for every selected managed target and configures Claude Code and Codex
@@ -348,9 +348,8 @@ lease expires.
 
 fx has no user hook API. Setup writes native MCP configuration and a managed `~/.fx/AGENTS.md`
 coordination block that injects the lifecycle and provenance contract while preserving user text.
-fx supports subscribed-resource change delivery and reconnect recovery; `register_agent`,
-`end_session`, and `close_agent` provide the explicit lifecycle. A resource signal does not start a
-model turn, so `wait_for_messages` is the bounded fallback for an active workflow.
+Use `register_agent`, `end_session` and `close_agent` for the explicit lifecycle. Use
+`get_messages` during active work. Subscribe only if the endpoint advertises subscriptions.
 
 Interactive fx and `fx ask` inherit this profile. `fx acp` does not inherit profile MCP servers;
 its editor must pass the equivalent `mcpServers` entry or use an approved workspace `.mcp.json`.
@@ -398,12 +397,10 @@ keys, forced RLS, and a non-owner/non-superuser runtime role without
 Hosted secrets contain 256 random bits and are stored only as SHA-256 hashes.
 Every request reauthenticates, so revocation and suspension take effect on the
 next request while matching live sessions are also closed proactively. Request
-bodies, sessions, authentication queues, active requests, long-lived SSE streams,
-request rates, retained records, content bytes, broadcast fan-out, and resource
-subscriptions all have explicit bounds. Requests and streams use separate
-global, tenant, and credential counters. Stream defaults are 64 globally, 32 per
-tenant, and 32 per credential, preserving request capacity and preventing one
-organization from consuming the global stream pool.
+bodies, sessions, authentication queues, active requests, request rates, retained records,
+content bytes and broadcast fan-out all have explicit bounds. Hosted MCP uses
+[stateless HTTP](docs/stateless-http.md) for ordinary requests. It returns JSON and
+rejects standalone SSE. Upgrade hooks to 0.21.0.0 or later for hosted inbox checks.
 
 Lifecycle storage ordinarily permits 1,000 open and 10,000 retained identities per tenant; the
 hosted founding tenant has [owner quotas](docs/owner-capacity.md) of 10,000 open and 100,000 retained.
@@ -440,7 +437,7 @@ deployment ordering, and cross-platform configuration. Cloud tests require
 CI runs that host-to-container test against disposable PostgreSQL 17; loopback database addresses
 are translated only at the Docker boundary so the child container reaches the runner service.
 
-Hosted standalone SSE responses rotate before the platform deadline while preserving their MCP
+On session-based self-hosted deployments, standalone SSE responses rotate before the platform deadline while preserving their MCP
 session. `MURMUR_MAX_STREAM_LIFETIME_MS` defaults to and cannot exceed 3,300,000 milliseconds;
 supported clients reconnect automatically and reread the durable inbox.
 

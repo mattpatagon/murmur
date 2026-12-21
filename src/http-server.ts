@@ -1,9 +1,7 @@
 #!/usr/bin/env bun
 
-import { randomUUID } from "node:crypto";
 import process from "node:process";
 
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 
 import type { AgentClient, BranchName, RepositoryName, TenantId } from "./domain/value-objects.js";
@@ -33,7 +31,6 @@ import {
   type HttpServerConfig,
   MCP_PATH,
   parseHttpServerConfig,
-  SSE_KEEP_ALIVE_MS,
   TENANT_REGISTRATION_PATH,
 } from "./http/http-config.js";
 import { HttpMaterializationBudget } from "./http/http-materialization-budget.js";
@@ -62,6 +59,7 @@ import {
   cleanupStoreStartup,
   shutdownHttpResources,
 } from "./http/http-server-resources.js";
+import { startMcpExchange } from "./http/mcp-exchange.js";
 import type { HostedApplicationRequest } from "./http/murmur-application-factory.js";
 import { createHostedMurmurApplication } from "./http/murmur-application-factory.js";
 import { type NodeHttpServer, startNodeHttpServer } from "./http/node-http-server.js";
@@ -74,11 +72,7 @@ import { trackSessionResponse } from "./http/remote-stream-lifecycle.js";
 import { HttpRequestIdAdmission } from "./http/request-id-admission.js";
 import { responseWithFinish } from "./http/response-lifecycle.js";
 import { createTenantRegistrationHandler } from "./http/self-service-registration.js";
-import type { SessionAdmission } from "./http/session-admission.js";
-import {
-  RemoteSessionInvalidator,
-  type SessionAuthorizationEpoch,
-} from "./http/session-invalidation.js";
+import { RemoteSessionInvalidator } from "./http/session-invalidation.js";
 import type { MurmurApplication } from "./mcp/murmur-application.js";
 import { recordRepositoryDivergence } from "./observability/lifecycle-metrics.js";
 import {
@@ -86,7 +80,6 @@ import {
   type HttpObservability,
   type RequestObservation,
 } from "./observability/request-observation.js";
-import { logSafeError } from "./safe-errors.js";
 import { createStore } from "./storage/create-store.js";
 import type { MessageStore } from "./storage/message-store.js";
 
@@ -191,6 +184,13 @@ export async function startHttpServer(
         return jsonResponse(403, { error: "Origin is not allowed" });
       }
       observation.recordOrigin("allowed");
+      if (
+        config.statelessHttp &&
+        request.method !== "POST" &&
+        !(request.method === "DELETE" && requestSessionId(request) !== null)
+      ) {
+        return new Response(null, { status: 405, headers: { allow: "POST" } });
+      }
       const token: string | null = bearerToken(request);
       if (token === null) {
         observation.recordCredential("missing");
@@ -326,7 +326,7 @@ export async function startHttpServer(
             return jsonResponse(400, { error: "Mcp-Session-Id header is required" });
           }
 
-          if (!isInitializeRequest(parsedPostBody)) {
+          if (!config.statelessHttp && !isInitializeRequest(parsedPostBody)) {
             return jsonResponse(400, { error: "Initialize the MCP session first" });
           }
           let branchName: BranchName | null;
@@ -343,33 +343,9 @@ export async function startHttpServer(
               error: `Invalid Murmur context header: ${message}`,
             });
           }
-          const initializationEpoch: SessionAuthorizationEpoch = invalidator.capture(
-            tenantId,
-            principal.tokenId,
-          );
-          const admission: SessionAdmission =
-            await ownerAdmissions.sessions.reserveReplacingOldest(tenantId);
-          if (admission.kind === "rejected") {
-            invalidator.release(initializationEpoch);
-            observation.recordSessionCapacity("rejected", admission.scope);
-            return jsonResponse(503, {
-              error:
-                admission.scope === "global"
-                  ? "MCP session capacity reached"
-                  : "Tenant MCP session capacity reached",
-            });
-          }
-          observation.recordSessionCapacity(
-            "allowed",
-            tenantId === null ? "global" : "global_and_tenant",
-          );
-          try {
-            const transport: WebStandardStreamableHTTPServerTransport =
-              new WebStandardStreamableHTTPServerTransport({
-                keepAliveMs: SSE_KEEP_ALIVE_MS,
-                sessionIdGenerator: randomUUID,
-              });
-            const application: MurmurApplication = await applicationFactory({
+          return await startMcpExchange({
+            applicationFactory,
+            input: {
               authenticator,
               branchName,
               client,
@@ -384,52 +360,21 @@ export async function startHttpServer(
                 processingCapacity.reserveRequest(principalIdentity, tenantId),
               store,
               token,
-            });
-            const session: RemoteSession = {
-              activeResponses: 0,
-              application,
-              lastSeenAt: now,
-              principalIdentity,
-              tenantId: principal.kind === "tenant" ? principal.tenantId.value : null,
-              tokenId: principal.tokenId,
-              transport,
-            };
-            transport.onclose = (): void => {
-              const closedSessionId: string | undefined = transport.sessionId;
-              if (closedSessionId !== undefined) sessions.delete(closedSessionId);
-            };
-            try {
-              await application.server.connect(transport);
-              const response: Response = await materialization.handle(
-                async (): Promise<Response> =>
-                  await requestIds.handle(transport, request, parsedPostBody),
-              );
-              const initializedSessionId: string | undefined = transport.sessionId;
-              if (initializedSessionId === undefined) {
-                await application.close();
-              } else if (invalidator.changed(initializationEpoch)) {
-                await application.close();
-                return jsonResponse(409, {
-                  error: "MCP session authorization changed during initialization; retry",
-                });
-              } else {
-                observation.recordSession(initializedSessionId);
-                observation.recordSessionLookup("found");
-                sessions.set(initializedSessionId, session);
-              }
-              return response;
-            } catch (error: unknown) {
-              try {
-                await application.close();
-              } catch (closeError: unknown) {
-                logSafeError("Murmur failed-session shutdown failed", closeError);
-              }
-              throw error;
-            }
-          } finally {
-            invalidator.release(initializationEpoch);
-            admission.release();
-          }
+              resourceNotifications: !config.statelessHttp,
+            },
+            invalidator,
+            materialization,
+            now,
+            observation,
+            parsedBody: parsedPostBody,
+            principalIdentity,
+            request,
+            requestIds,
+            sessionAdmission: ownerAdmissions.sessions,
+            sessions,
+            statelessHttp: config.statelessHttp,
+            tenantId,
+          });
         })();
         const capacityTrackedResponse: Response = responseWithFinish(
           response,

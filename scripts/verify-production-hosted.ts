@@ -24,6 +24,7 @@ import {
   requiredEnvironment,
   stringField,
   productionToolNames as toolNames,
+  verifyNoIdleStream,
 } from "./lib/production-hosted-harness.js";
 
 async function main(): Promise<void> {
@@ -64,8 +65,18 @@ async function main(): Promise<void> {
     const initialAdminToken: Record<string, unknown> = record(created["token"], "token");
     const initialAdminSecret: string = stringField(initialAdminToken, "secret");
 
+    const ordinaryAdmin: Harness = await connect(
+      url,
+      initialAdminSecret,
+      `live-admin-stateless-${unique}`,
+      "stateless",
+    );
+    await verifyNoIdleStream(ordinaryAdmin);
+    assert((await toolNames(ordinaryAdmin)).includes("list_access_tokens"), "Admin read failed");
     const admin: Harness = await connect(url, initialAdminSecret, `live-admin-${unique}`);
     harnesses.push(admin);
+    assert(admin.sessionId !== null, "Missing admin approval session");
+    await verifyNoIdleStream(admin);
     const adminTools: readonly string[] = await toolNames(admin);
     assert(adminTools.includes("create_access_token"), "Tenant admin cannot create tokens");
     assert(!adminTools.includes("create_tenant"), "Tenant admin can access operator tools");
@@ -95,13 +106,16 @@ async function main(): Promise<void> {
       url,
       stringField(senderToken, "secret"),
       `live-sender-${unique}`,
+      "stateless",
     );
     const receiver: Harness = await connect(
       url,
       stringField(receiverToken, "secret"),
       `live-receiver-${unique}`,
+      "stateless",
     );
     harnesses.push(sender, receiver);
+    await verifyNoIdleStream(sender);
     assert(
       !(await toolNames(sender)).includes("create_access_token"),
       "Agent can administer tokens",
@@ -315,7 +329,6 @@ async function main(): Promise<void> {
     });
     assert(canaryCrossSend.includes("Unknown agent"), "Canary tenant reached founding agent");
 
-    const senderSessionId: string = sender.sessionId;
     const crossSessionResponse: Response = await fetch(url, {
       body: JSON.stringify({ id: 91, jsonrpc: "2.0", method: "tools/list", params: {} }),
       headers: {
@@ -323,13 +336,16 @@ async function main(): Promise<void> {
         Authorization: `Bearer ${founding.token}`,
         "Content-Type": "application/json",
         "MCP-Protocol-Version": LATEST_PROTOCOL_VERSION,
-        "Mcp-Session-Id": senderSessionId,
+        "Mcp-Session-Id": admin.sessionId,
         "X-Murmur-Branch": "production-canary",
         "X-Murmur-Client": "codex",
         "X-Murmur-Repository": "mattpatagon/murmur",
       },
       method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
     });
+    if (crossSessionResponse.body !== null) await crossSessionResponse.body.cancel();
     assert(crossSessionResponse.status === 404, "Session could be rebound across tenants");
 
     const suspended: Record<string, unknown> = await call(operator, "suspend_tenant", {
@@ -349,7 +365,10 @@ async function main(): Promise<void> {
         "X-Murmur-Repository": "mattpatagon/murmur",
       },
       method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
     });
+    if (suspendedResponse.body !== null) await suspendedResponse.body.cancel();
     assert(suspendedResponse.status === 401, "Suspended tenant credential remained active");
     const restored: Record<string, unknown> = await call(operator, "restore_tenant", {
       tenant_id: tenantId,
@@ -441,9 +460,11 @@ async function main(): Promise<void> {
         direct_message: true,
         e2ee: e2eeResult,
         generation_history: true,
+        idle_streams_rejected: true,
         organization_broadcast: true,
         repository_notices: true,
         session_binding: true,
+        stateless_agent_http: true,
         suspended_cleanup: true,
         tenant_id: tenantId,
         temporary_founding_credential_revoked: true,

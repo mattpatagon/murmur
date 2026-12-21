@@ -207,7 +207,7 @@ export class MurmurInboxResources {
     }, signal);
   }
 
-  public registerHandlers(): void {
+  public registerHandlers(notifications: boolean = true): void {
     this.server.setRequestHandler(
       ListResourcesRequestSchema,
       async (request: ListResourcesRequest): Promise<ListResourcesResult> =>
@@ -239,8 +239,9 @@ export class MurmurInboxResources {
             ? []
             : [
                 {
-                  description:
-                    "A durable inbox that emits resource-updated notifications when subscribed.",
+                  description: notifications
+                    ? "A durable inbox that emits resource-updated notifications when subscribed."
+                    : "Read a durable inbox without marking its messages as read.",
                   mimeType: "application/json",
                   name: "Agent inbox",
                   uriTemplate: `${INBOX_PREFIX}{agent_id}`,
@@ -255,6 +256,7 @@ export class MurmurInboxResources {
           async (): Promise<ReadResourceResult> => await this.readResource(request),
         ),
     );
+    if (!notifications) return;
     this.server.setRequestHandler(
       SubscribeRequestSchema,
       async (

@@ -51,8 +51,7 @@ export function requiresHumanApproval(name: string): boolean {
   return MUTATION_SCHEMAS.has(name);
 }
 
-function supportsForms(server: Server): boolean {
-  const capabilities: ClientCapabilities | undefined = server.getClientCapabilities();
+export function supportsForms(capabilities: ClientCapabilities | undefined): boolean {
   if (capabilities === undefined || capabilities.elicitation === undefined) return false;
   const elicitation: NonNullable<ClientCapabilities["elicitation"]> = capabilities.elicitation;
   return elicitation.form !== undefined || Object.keys(elicitation).length === 0;
@@ -109,7 +108,7 @@ export class MurmurHumanApproval {
     revalidate: () => Promise<boolean>,
   ): Promise<unknown> {
     const input: unknown = structuredClone(validatedInput);
-    if (!supportsForms(this.#server)) {
+    if (!supportsForms(this.#server.getClientCapabilities())) {
       throw new Error(
         "Human approval requires an MCP host with form elicitation or the interactive murmur admin command",
       );
