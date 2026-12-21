@@ -2,6 +2,12 @@
 
 All notable changes to Murmur are documented in this file.
 
+## [0.21.0.0] - 2026-12-21
+
+### Changed
+
+- Hosted MCP now uses stateless JSON calls and rejects idle SSE. Hooks support both transports. Cloud Run uses request-based billing and can scale to zero. See [HTTP compatibility](docs/stateless-http.md).
+
 ## [0.20.2.1] - 2026-11-20
 
 ### Fixed

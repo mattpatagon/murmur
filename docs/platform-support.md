@@ -73,8 +73,8 @@ enforce POSIX mode bits; existing configuration files preserve their current mod
 are written inside the selected user profile and inherit its Windows ACLs. Operators must keep that
 profile restricted to the intended account. See `murmur setup --help` before using `--replace`.
 Claude Code and Codex receive lifecycle hooks. fx receives a native MCP profile entry plus
-machine-wide context instructions and uses subscribed-resource updates, explicit lifecycle calls,
-and `wait_for_messages`. OpenCode and Cursor receive native MCP entries. Pi
+machine-wide context instructions and uses explicit lifecycle calls, hosted inbox reads
+and bounded `wait_for_messages` calls. OpenCode and Cursor receive native MCP entries. Pi
 receives the shared configuration used by its separately installed `pi-mcp-adapter`; Pi does not
 ship MCP itself. Conductor and Orca use the selected agent's effective home and environment;
 isolated homes require their own configuration. The full support contract is

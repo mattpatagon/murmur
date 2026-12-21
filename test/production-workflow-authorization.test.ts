@@ -32,7 +32,7 @@ test("every production job rejects manually dispatched branches and tags before 
   expect(protectedJobs).toBeGreaterThanOrEqual(2);
 });
 
-test("every production deploy pins service-wide scaling and per-instance resources", (): void => {
+test("every production deploy uses request-based CPU and scales to zero", (): void => {
   const workflow: unknown = Bun.YAML.parse(
     readFileSync(new URL("../.github/workflows/deploy.yml", import.meta.url), "utf8"),
   );
@@ -42,6 +42,9 @@ test("every production deploy pins service-wide scaling and per-instance resourc
   for (const step of steps) {
     const script: unknown = property(step, "run");
     if (typeof script !== "string" || !script.includes("gcloud run deploy")) continue;
+    expect(script).toMatch(/--cpu-throttling\s/u);
+    expect(script).toMatch(/--min\s+0\s/u);
+    expect(script).toMatch(/--min-instances\s+0\s/u);
     expect(script).toMatch(/--max\s+1\s/u);
     expect(script).toMatch(/--max-instances\s+1\s/u);
     expect(script).toMatch(/--cpu\s+1\s/u);

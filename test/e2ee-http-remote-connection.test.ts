@@ -34,7 +34,7 @@ function toolOutput(output: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
-test("connects over bounded Streamable HTTP with authenticated project context", async (): Promise<void> => {
+async function checkConnection(sessionId: string | null): Promise<void> {
   const requests: Request[] = [];
   const server: ReturnType<typeof Bun.serve> = Bun.serve({
     fetch: async (request: Request): Promise<Response> => {
@@ -56,12 +56,13 @@ test("connects over bounded Streamable HTTP with authenticated project context",
               serverInfo: { name: "test-murmur", version: "1.0.0" },
             },
           },
-          { headers: { "mcp-session-id": "bounded-session" } },
+          sessionId === null ? {} : { headers: { "mcp-session-id": sessionId } },
         );
       }
       if (method === "notifications/initialized") return new Response(null, { status: 202 });
       if (method === "tools/call" && (typeof id === "number" || typeof id === "string")) {
         const result: Record<string, unknown> = toolOutput(CAPABILITY);
+        if (sessionId === null) return Response.json({ id, jsonrpc: "2.0", result });
         const event: string = `event: message\ndata: ${JSON.stringify({ id, jsonrpc: "2.0", result })}\n\n`;
         return new Response(event, { headers: { "content-type": "text/event-stream" } });
       }
@@ -76,7 +77,11 @@ test("connects over bounded Streamable HTTP with authenticated project context",
   });
   try {
     expect(await client.capability()).toEqual(CAPABILITY);
-    expect(requests).toHaveLength(3);
+    expect(requests.map((request: Request): string => request.method)).toEqual([
+      "POST",
+      "POST",
+      "POST",
+    ]);
     const callRequest: Request | undefined = requests[2];
     if (callRequest === undefined) throw new Error("Tool request was not captured");
     const callHeaders: Headers = callRequest.headers;
@@ -84,12 +89,20 @@ test("connects over bounded Streamable HTTP with authenticated project context",
     expect(callHeaders.get("x-murmur-repository")).toBe("mattpatagon/murmur");
     expect(callHeaders.get("x-murmur-branch")).toBe("feature/e2ee");
     expect(callHeaders.get("x-murmur-client")).toBe("opencode");
-    expect(callHeaders.get("mcp-session-id")).toBe("bounded-session");
+    expect(callHeaders.get("mcp-session-id")).toBe(sessionId);
     expect(callHeaders.get("mcp-protocol-version")).toBe("2025-11-25");
   } finally {
     await client.close();
     server.stop(true);
   }
+}
+
+test("connects over bounded Streamable HTTP with authenticated project context", async (): Promise<void> => {
+  await checkConnection("bounded-session");
+});
+
+test("connects over stateless HTTP with only JSON responses and POST requests", async (): Promise<void> => {
+  await checkConnection(null);
 });
 
 test("rejects an unbounded or non-visible hosted session identifier", async (): Promise<void> => {

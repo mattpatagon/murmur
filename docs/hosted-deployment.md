@@ -26,20 +26,21 @@ The deployed service exposes:
   deadlines, rate and capacity gates, and no retained sessions or tenant access.
 - `POST /v1/tenants`, an unauthenticated, rate-limited endpoint that atomically
   creates a tenant and returns its initial administrator credential.
-- `/mcp`, a public Streamable HTTP endpoint that requires a live Murmur bearer
-  token for every MCP request.
+- `POST /mcp`, the [stateless Streamable HTTP endpoint](stateless-http.md). Every call
+  requires a live Murmur bearer token. Standalone GET streams return HTTP 405.
 - `/.well-known/oauth-protected-resource/mcp` and
   `/.well-known/oauth-authorization-server`, public connector discovery metadata.
 - `/oauth/authorize` and `/oauth/token`, the bounded authorization-code and existing-token
   compatibility flow for connector hosts.
 
 Cloud Run ingress is public so generic MCP clients can connect. Public ingress
-does not bypass Murmur authorization. The initial deployment uses one instance
-because MCP sessions and connector authorization codes are in memory. Messages, tenant
+does not bypass Murmur authorization. The deployment allows up to one instance
+because approval sessions and connector authorization codes are in memory. Messages, tenant
 credentials, and authorization policy remain durable in PostgreSQL across restarts; a connector
 restarts authorization when an ephemeral five-minute code is lost.
 
-Every deployment explicitly sets one vCPU, 512 MiB, service-wide `--max 1`, and revision-level
+Every deployment enables request-based billing (`--cpu-throttling`) and sets both minimum
+instance counts to zero (`--min 0 --min-instances 0`). It sets one vCPU, 512 MiB, service-wide `--max 1`, and revision-level
 `--max-instances 1`. The service-wide limit also constrains traffic split across revisions;
 revision limits alone do not express that aggregate intent. Do not leave independently reachable
 tagged revisions running as additional free capacity. These controls constrain autoscaling, not
@@ -338,11 +339,14 @@ gcloud run deploy murmur-mcp \
   --region us-central1 \
   --source . \
   --service-account "$MURMUR_RUNTIME_SERVICE_ACCOUNT" \
-  --update-env-vars MURMUR_AUTH_MODE=multi-tenant,MURMUR_ALLOW_BOOTSTRAP=0,MURMUR_DATABASE_CA_PATH=/etc/murmur/secrets/database-ca.pem,MURMUR_DATABASE_TLS_INSECURE=0,MURMUR_MAX_STREAM_LIFETIME_MS=3300000,MURMUR_PUBLIC_ORIGIN="$MURMUR_PUBLIC_ORIGIN",MURMUR_RELEASE_REVISION="$MURMUR_RELEASE_REVISION" \
+  --update-env-vars MURMUR_AUTH_MODE=multi-tenant,MURMUR_ALLOW_BOOTSTRAP=0,MURMUR_DATABASE_CA_PATH=/etc/murmur/secrets/database-ca.pem,MURMUR_DATABASE_TLS_INSECURE=0,MURMUR_STATELESS_HTTP=1,MURMUR_PUBLIC_ORIGIN="$MURMUR_PUBLIC_ORIGIN",MURMUR_RELEASE_REVISION="$MURMUR_RELEASE_REVISION" \
   --set-secrets MURMUR_DATABASE_URL=MURMUR_DATABASE_URL:latest,/etc/murmur/secrets/database-ca.pem=MURMUR_DATABASE_CA:latest \
   --allow-unauthenticated \
   --concurrency 80 \
   --cpu 1 \
+  --cpu-throttling \
+  --min 0 \
+  --min-instances 0 \
   --max 1 \
   --max-instances 1 \
   --memory 512Mi \
@@ -351,10 +355,8 @@ gcloud run deploy murmur-mcp \
   --timeout 3600
 ```
 
-Keep the Cloud Run request timeout above `MURMUR_MAX_STREAM_LIFETIME_MS`. Murmur hard-caps that
-setting at 55 minutes and applies up to 10% deterministic per-session jitter, so streams rotate
-before the 3,600-second platform backstop instead of relying on platform truncation. The stream
-rotation preserves the MCP session and supported clients reconnect automatically.
+The platform timeout is a backstop. The managed service rejects standalone SSE.
+Explicit message waits and pending human approvals still consume request time.
 
 Apply migrations before the matching server revision. For a manually managed
 PostgreSQL deployment:
@@ -391,47 +393,10 @@ one 20-second deadline covers all closes, only 200/401/404 confirms closure, and
 gh workflow run production-smoke.yml --ref main
 ```
 
-The accelerated HTTP regression suite proves rotation, timer cleanup, same-session reconnect, and
-real SDK transport compatibility with an injected short lifetime. After rollout, retain a
-real-window observation for at least 55 minutes: confirm `stream_rotated: true` completion events on
-the new revision, successful reconnect traffic for the same hashed session correlation, continued
-health/version success, and no new 3,600-second platform truncations or frontend HTML 500s.
-
-Run that real-window verification separately after the ordinary isolation canary succeeds:
-
-```bash
-gh workflow run production-smoke.yml --ref main -f real_window=true
-```
-
-The opt-in mode shares the deployment concurrency group, checks the exact deployed source revision
-and existing Cloud Logging read access before provisioning, and observes one disposable tenant's
-SDK session. For a digest-only image, it resolves the expected source tag in the configured artifact
-repository and requires that digest to match the deployed image before and after observation.
-The bounded lookup reads only Artifact Registry tag metadata, without requiring Container Analysis.
-It requires successful same-session stream reconnection, a new notification and durable
-inbox delivery, then checks the corresponding server completion events and platform failures.
-The platform-failure query stops at observation end. Later adversarial cleanup is independently
-verified and may exercise a bounded 429 or 503 retry. Application-row lookup retains narrow timestamp slack
-and bounded ingestion polling. The fixed 55-minute window and 70-minute job bound include setup,
-targeted credential revocation, tenant suspension, and log-ingestion waits.
-The observer binds its worker to its own tenant's existing personal identity, verifies revoked credentials
-return 401, and suspends only its derived tenant; retained rows are not deleted. Session DELETEs retry
-429 or 503 at most twice with one-second waits inside the 20-second deadline; only 200, 401, or 404 confirms
-closure. Hosted PostgreSQL CI exercises setup and cleanup. Cloud authentication is refreshed before
-reading final logs. Missing log-read or registry metadata permission fails closed; it never grants
-IAM access automatically.
-
-Log reads target the service-named view in the project's global `_Default` bucket, not the
-project-wide log collection. Provision its filter and view-only IAM using
-[production log access](production-log-access.md) before running the real-window mode.
-
-The preflight and log verifier require explicit `PROJECT_ID`, `REGION`, `SERVICE`,
-`ARTIFACT_REPOSITORY`, `PRODUCTION_URL`, `EXPECTED_GITHUB_SHA`, `MURMUR_LIVE_EXPECTED_VERSION`, and
-`RUNNER_TEMP`. The observer uses `MURMUR_LIVE_URL`, `MURMUR_LIVE_OPERATOR_TOKEN`,
-`MURMUR_LIVE_EXPECTED_SHA`, and `MURMUR_LIVE_EXPECTED_VERSION`, with explicit
-`MURMUR_VERIFY_PRODUCTION_STREAM=1` opt-in. The workflow supplies them; credentials must not be
-passed as command-line arguments. JSON evidence contains only allowlisted verification metadata
-and a hashed session correlation. No other tenant's inbox is used by this opt-in observer.
+Before provisioning a canary, the workflow verifies that all traffic goes to the latest ready
+revision, the deployed version and SHA match the checkout, CPU throttling is enabled, both
+minimum instance counts are zero and the stateless flag is set. It checks that agents get JSON
+without session IDs and that agent and administrator GET requests promptly return 405.
 
 The canary obtains and masks the operator credential through the deploy
 identity. It creates a short-lived tenant credential, verifies operator/admin/

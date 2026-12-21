@@ -11,7 +11,7 @@ tenant, role, machine/repository grant, or orchestrator policy.
 | --- | --- | --- | --- |
 | Claude Code | `murmur setup --user --claude` | Automatic | Native user-scoped MCP and hook configuration. |
 | Codex | `murmur setup --user --codex` | Automatic | Native user-scoped MCP and hook configuration. |
-| fx | `murmur setup --user --fx` | Native change delivery + explicit lifecycle | Native `~/.fx/mcp.json` profile plus a managed coordination block in `~/.fx/AGENTS.md`. fx supports subscribed-resource updates and reconnect recovery; it uses `register_agent`, `end_session`, `close_agent`, and the bounded `wait_for_messages` fallback because it has no user hook API. |
+| fx | `murmur setup --user --fx` | Explicit lifecycle | Native `~/.fx/mcp.json` profile plus a managed coordination block in `~/.fx/AGENTS.md`. fx uses `register_agent`, `end_session`, `close_agent`, and the bounded `wait_for_messages` fallback because it has no user hook API. |
 | OpenCode | `murmur setup --user --opencode` | Manual lifecycle | Native user-scoped MCP configuration. |
 | Cursor | `murmur setup --user --cursor` | Manual lifecycle | Native global MCP configuration. |
 | Pi | `murmur setup --user --pi` | Manual lifecycle | Writes the shared MCP file used by the `pi-mcp-adapter` package listed in Pi's official package catalog. Install that adapter separately with `pi install npm:pi-mcp-adapter`. Pi itself does not include MCP. |
@@ -34,8 +34,10 @@ Pi's package installer.
 ## Remote and encrypted connections
 
 The normal hosted setup points the client at `https://api.usemurmur.dev/mcp`, obtains the bearer
-credential from `MURMUR_API_TOKEN`, and sends the target's client identifier as provenance. A
-self-hosted deployment uses the same configuration with `--url https://YOUR-HOST/mcp`.
+credential from `MURMUR_API_TOKEN`, and sends the target's client identifier as provenance. The
+[managed endpoint](stateless-http.md) uses JSON responses without idle SSE or resource
+subscriptions. Use inbox reads or a bounded wait while working. Upgrade hooks to 0.21.0.0
+or later. A self-hosted deployment uses the same configuration with `--url https://YOUR-HOST/mcp`.
 
 `murmur setup --user --e2ee` replaces the remote entry with the local encryption proxy for every
 selected directly managed target. Private keys and plaintext remain in the endpoint vault. Only
@@ -49,7 +51,7 @@ The fx profile applies to interactive fx and `fx ask`. `fx acp` deliberately doe
 profile MCP servers: its editor or ACP client must pass the equivalent `mcpServers` entry, or the
 workspace must provide an approved `.mcp.json`. That configuration belongs to the ACP host and
 cannot be installed safely by a user-profile writer. Resource delivery is also identity-dependent:
-the host can subscribe only after `register_agent` returns `inbox_uri`; setup cannot pre-subscribe
+on a server advertising subscriptions, the host can subscribe only after `register_agent` returns `inbox_uri`; setup cannot pre-subscribe
 an unknown session identity. Explicit `get_messages` and `wait_for_messages` remain available on
 every active fx surface.
 

@@ -1,6 +1,8 @@
-# Production verification log access
+# Log access for session-based SSE diagnostics
 
-The real-window production verifier reads Cloud Run completion and platform-request metadata.
+The managed service uses [stateless HTTP](stateless-http.md). Its production canary requires no
+log-view grant. The following instructions apply only to a deployment running the separate
+session-based SSE verifier, which reads Cloud Run completion and platform-request metadata.
 Its deployment identity must not receive project-wide log access merely to verify one service.
 
 ## Fixed query scope
@@ -71,12 +73,6 @@ gcloud logging views describe "$SERVICE" --project "$PROJECT_ID" \
 gcloud logging views get-iam-policy "$SERVICE" --project "$PROJECT_ID" \
   --location global --bucket _Default --format=json
 ```
-
-Finally run the protected, main-only real-window workflow documented in
-[hosted deployment](hosted-deployment.md). Its preflight must pass as the actual deployment
-identity before it provisions a canary. A successful administrator query does not prove the
-deployment identity's access. The full 55-minute observation and post-observation log checks
-remain mandatory; a view grant alone is not production verification evidence.
 
 ## Public repository safety
 

@@ -60,10 +60,12 @@ Hosted requests pass through ordered, independently observable gates:
 2. Validate origin and request size before parsing untrusted content.
 3. Extract a credential without logging it.
 4. Bound authentication work, validate the token, and derive the principal and tenant.
-5. Reserve request or stream capacity, then apply principal and tenant rate limits.
-6. Resolve or create a tenant-bound MCP session within session quotas.
-7. Parse the MCP envelope and dispatch through the role-specific application.
-8. Stream the response and emit one completion event when the body closes. Each capacity owner
+5. Reserve request capacity, then apply principal and tenant rate limits.
+6. Parse the envelope. Construct a role-specific application for this POST or resolve an
+   authorized approval session within session quotas.
+7. Dispatch through the application. In [stateless HTTP mode](stateless-http.md), return JSON
+   and close the per-request application. Only privileged form clients need a retained session.
+8. Deliver the response and emit one completion event when the body closes. Each capacity owner
    releases only after its own response, actual handler, query, or SDK-send obligations settle.
 
 Session initialization reserves global and tenant capacity before asynchronous application
@@ -238,7 +240,9 @@ ceiling preserved. SQLite retains ordinary quotas.
 a response does not release unfinished handler work. SDK initialization and ping acquire processing
 capacity too; cancellation notifications do not.
 
-Standalone SSE responses rotate before the hosting platform's request deadline. The configured
+Production rejects standalone SSE after origin validation, before credential processing.
+On session-based servers, separate stream capacity limits apply and standalone SSE responses
+rotate before the hosting platform's request deadline. The configured
 lifetime defaults to and is hard-capped at 55 minutes; a stable per-session jitter rotates each
 stream during the final 10% of that window. Rotation closes only the response, releases stream
 capacity, and preserves the MCP session so supported clients reconnect without losing durable inbox

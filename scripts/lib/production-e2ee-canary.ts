@@ -132,6 +132,7 @@ async function connectEndpoints(
     url,
     state.senderSecret,
     `live-e2ee-source-${phase}-${unique}`,
+    "stateless",
     "codex",
     "canary/source",
   );
@@ -139,6 +140,7 @@ async function connectEndpoints(
     url,
     state.receiverSecret,
     `live-e2ee-destination-${phase}-${unique}`,
+    "stateless",
     "claude",
     "canary/destination",
   );
@@ -146,6 +148,7 @@ async function connectEndpoints(
     url,
     state.orchestratorSecret,
     `live-e2ee-orchestrator-${phase}-${unique}`,
+    "stateless",
     "codex",
     "canary/orchestrator",
   );

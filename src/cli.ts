@@ -33,8 +33,8 @@ The default is to configure Claude Code, Codex, fx, OpenCode, Cursor, and Pi. Th
 command adds the remote Murmur MCP server to each selected host. Claude Code and
 Codex also receive passive SessionStart, UserPromptSubmit, PostToolUse, Stop, and
 SessionEnd hooks. fx receives machine-wide Murmur coordination instructions and
-supports MCP resource subscriptions plus explicit lifecycle calls. Hooks and
-notifications do not wake an idle agent.
+uses explicit lifecycle calls and inbox reads. Hosted HTTP has no idle streams.
+Hooks and notifications do not wake an idle agent.
 
 Options:
   --codex               Configure Codex
@@ -126,7 +126,7 @@ export function formatSetupResult(
       "Set it where the selected clients are launched.\n";
   }
   if (piAdapterRequired) output += `\n${PI_ADAPTER_NOTE}\n`;
-  return `${output}Restart active client sessions to load the MCP configuration. Claude Code and Codex also load passive hooks; fx loads managed coordination instructions and supports MCP resource subscriptions with wait_for_messages as its active-turn fallback.\n`;
+  return `${output}Restart active client sessions to load the MCP configuration. Claude Code and Codex also load passive hooks. fx loads managed coordination instructions and uses get_messages or bounded wait_for_messages calls.\n`;
 }
 
 export function runCli(

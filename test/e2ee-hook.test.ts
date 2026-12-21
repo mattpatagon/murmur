@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
 
+import packageMetadata from "../package.json" with { type: "json" };
 import { LocalE2eeVault } from "../src/e2ee/local-vault.js";
 import { defaultE2eeVaultPath } from "../src/e2ee/vault-paths.js";
 import {
@@ -173,7 +174,7 @@ test("hook mode is passed from local E2E setup without changing notification con
   }
 });
 
-test("the installed E2E hook retires its local identity at SessionEnd", async (): Promise<void> => {
+test("the installed E2E hook checks and retires its identity over stateless HTTP", async (): Promise<void> => {
   const directory: string = mkdtempSync(join(tmpdir(), "murmur-e2ee-hook-retire-"));
   const token: string = "e2ee-hook-retirement-token";
   const rawSessionId: string = "e2ee-host-session";
@@ -194,29 +195,39 @@ test("the installed E2E hook retires its local identity at SessionEnd", async ()
     environment,
     rawSessionId,
   );
+  const calls: (string | null)[] = [];
+  const clients: unknown[] = [];
+  const unexpectedRequests: string[] = [];
   const server: ReturnType<typeof Bun.serve> = Bun.serve({
     fetch: async (request: Request): Promise<Response> => {
-      if (request.method === "DELETE") return new Response(null, { status: 204 });
+      if (
+        request.method !== "POST" ||
+        request.headers.has("mcp-session-id") ||
+        request.headers.get("authorization") !== `Bearer ${token}`
+      ) {
+        unexpectedRequests.push(request.method);
+        return new Response(null, { status: 405 });
+      }
       const input: unknown = JSON.parse(await request.text());
       if (!isRecord(input)) return Response.json({ error: "invalid" }, { status: 400 });
       const id: unknown = input["id"];
       const method: string | null = requestMethod(input);
       if (method === "initialize") {
-        return Response.json(
-          {
-            id,
-            jsonrpc: "2.0",
-            result: {
-              capabilities: { tools: {} },
-              protocolVersion: "2025-11-25",
-              serverInfo: { name: "e2ee-hook-retirement-test", version: "1.0.0" },
-            },
+        const params: unknown = input["params"];
+        if (isRecord(params)) clients.push(params["clientInfo"]);
+        return Response.json({
+          id,
+          jsonrpc: "2.0",
+          result: {
+            capabilities: { tools: {} },
+            protocolVersion: "2025-11-25",
+            serverInfo: { name: "e2ee-hook-retirement-test", version: "1.0.0" },
           },
-          { headers: { "mcp-session-id": "e2ee-hook-retirement-session" } },
-        );
+        });
       }
       if (method === "notifications/initialized") return new Response(null, { status: 202 });
       const name: string | null = requestedTool(input);
+      calls.push(name);
       const structuredContent: Record<string, unknown> =
         name === "register_agent"
           ? {
@@ -302,6 +313,18 @@ test("the installed E2E hook retires its local identity at SessionEnd", async ()
       expect(exitCode).toBe(0);
       expect(stderr).toBe("");
     }
+    const hook: { name: string; version: string } = {
+      name: "murmur-hook",
+      version: packageMetadata.version,
+    };
+    expect(clients).toEqual([hook, hook]);
+    expect(calls).toEqual([
+      "register_agent",
+      "get_orchestrator",
+      "get_inbox_summary",
+      "close_agent",
+    ]);
+    expect(unexpectedRequests).toEqual([]);
     const retired: LocalE2eeVault = new LocalE2eeVault(vaultPath, process.platform);
     try {
       retired.purgeExpired(new Date(now + 31 * 24 * 60 * 60 * 1_000).toISOString());
