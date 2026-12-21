@@ -138,10 +138,13 @@ async function post(
   clientName: AgentClientName,
   repositoryName: string,
   body: Record<string, unknown>,
+  approval: boolean = false,
 ): Promise<Response> {
+  const requestHeaders: Headers = headers(token, sessionId, clientName, repositoryName);
+  if (approval) requestHeaders.set("X-Murmur-Approval-Session", "1");
   return await fetch(url, {
     body: JSON.stringify(body),
-    headers: headers(token, sessionId, clientName, repositoryName),
+    headers: requestHeaders,
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(180_000),
@@ -164,16 +167,24 @@ export async function connectProductionHarness(
   repositoryName: string = "mattpatagon/murmur",
 ): Promise<ProductionHarness> {
   return await retry(async (): Promise<ProductionHarness> => {
-    const response: Response = await post(url, token, null, clientName, repositoryName, {
-      id: 1,
-      jsonrpc: "2.0",
-      method: "initialize",
-      params: {
-        capabilities: { elicitation: { form: {} } },
-        clientInfo: { name, version: "1.0.0" },
-        protocolVersion: LATEST_PROTOCOL_VERSION,
+    const response: Response = await post(
+      url,
+      token,
+      null,
+      clientName,
+      repositoryName,
+      {
+        id: 1,
+        jsonrpc: "2.0",
+        method: "initialize",
+        params: {
+          capabilities: { elicitation: { form: {} } },
+          clientInfo: { name, version: "1.0.0" },
+          protocolVersion: LATEST_PROTOCOL_VERSION,
+        },
       },
-    });
+      transport === "approval",
+    );
     if (transport === "stateless") await requireStatelessResponse(response, false);
     envelopeResult(await responsePayload(response));
     const sessionId: string | null = response.headers.get("mcp-session-id");

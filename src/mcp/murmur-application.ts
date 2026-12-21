@@ -204,7 +204,7 @@ export class MurmurApplication {
       "Authenticated token bindings select orchestration server-side; request context and registration metadata cannot override them. " +
       (this.resourceNotifications
         ? "Subscribe to murmur://inbox/{agent_id}; after a notification or reconnect, read the durable inbox. "
-        : "Read the durable inbox with get_messages or murmur://inbox/{agent_id}. Use wait_for_messages only for bounded active waits. This connection has no push subscriptions. ") +
+        : "Read the durable inbox with get_messages or murmur://inbox/{agent_id}. Use wait_for_messages only for bounded active waits. This connection has no push subscriptions. For hosted changes use murmur admin or initialize a dedicated form-capable admin connection with X-Murmur-Approval-Session set to 1. ") +
       `Messages expire automatically after ${RETENTION_DAYS} days. MCP notifications do not themselves guarantee that a host starts a new model turn. `;
     if (
       this.orchestrationEnabled &&

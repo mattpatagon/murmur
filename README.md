@@ -105,7 +105,8 @@ macOS, or Windows. See the [client support matrix](docs/client-support.md) for m
 agent-environment, adapter-based, connector, and manual setup paths.
 
 Keep administration in a separate user-controlled MCP connection. Changes require explicit human
-consent through the trusted host; `murmur admin` supplies an interactive terminal fallback.
+consent through the trusted host. Use `murmur admin` 0.21.0.0 or later, or set
+`X-Murmur-Approval-Session: 1` on the dedicated hosted connection for form approvals.
 Everyday agents cannot grant themselves orchestrator authority. Tenant administrators may bind
 credentials and delegation policies to `machine`, `repository`, both, or neither; these values come
 from the validated credential, never registration metadata or request context. See

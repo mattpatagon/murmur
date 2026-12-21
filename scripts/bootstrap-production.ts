@@ -38,6 +38,7 @@ function headers(token: string, sessionId: string | null): Headers {
     Accept: "application/json, text/event-stream",
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
+    "X-Murmur-Approval-Session": "1",
     "X-Murmur-Branch": "production-bootstrap",
     "X-Murmur-Client": "codex",
     "X-Murmur-Repository": "mattpatagon/murmur",

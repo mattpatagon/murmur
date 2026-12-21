@@ -65,6 +65,14 @@ async function main(): Promise<void> {
     const initialAdminToken: Record<string, unknown> = record(created["token"], "token");
     const initialAdminSecret: string = stringField(initialAdminToken, "secret");
 
+    const ordinaryAdmin: Harness = await connect(
+      url,
+      initialAdminSecret,
+      `live-admin-stateless-${unique}`,
+      "stateless",
+    );
+    await verifyNoIdleStream(ordinaryAdmin);
+    assert((await toolNames(ordinaryAdmin)).includes("list_access_tokens"), "Admin read failed");
     const admin: Harness = await connect(url, initialAdminSecret, `live-admin-${unique}`);
     harnesses.push(admin);
     assert(admin.sessionId !== null, "Missing admin approval session");

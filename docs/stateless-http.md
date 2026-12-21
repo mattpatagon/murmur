@@ -30,9 +30,12 @@ Earlier hooks require an MCP session ID and cannot complete a hosted inbox check
 
 ## Human approval
 
-An operator, bootstrap or tenant administrator with MCP form elicitation gets a bounded,
-credential-bound session. A request-scoped event stream carries the approval challenge on
-the pending POST. A second POST returns the user's decision. The 120-second approval
+All roles use stateless JSON by default, even when the host advertises form elicitation.
+For protected mutations, use `murmur admin` 0.21.0.0 or later, or set
+`X-Murmur-Approval-Session: 1` on a separate user-controlled connection at initialization.
+Only an operator, bootstrap or tenant administrator with MCP form elicitation can opt into a
+bounded, credential-bound session. The header grants no authority. A request-scoped event
+stream carries the approval challenge on the pending POST. A second POST returns the user's decision. The 120-second approval
 deadline and reauthentication still apply. These clients can DELETE their session and
 cannot open a GET stream. Ordinary agents remain stateless even when they support forms.
 A sessionless call cannot approve a protected mutation.

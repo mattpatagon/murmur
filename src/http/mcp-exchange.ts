@@ -36,8 +36,9 @@ type McpExchange = {
 
 // Only a privileged client that can answer a human approval challenge needs to
 // correlate a second POST with the in-flight tool call. No standalone GET is needed.
-function needsApprovalSession({ input, parsedBody }: McpExchange): boolean {
+function needsApprovalSession({ input, parsedBody, request }: McpExchange): boolean {
   return (
+    request.headers.get("x-murmur-approval-session") === "1" &&
     input.authenticator.controlPlane !== null &&
     (input.principal.kind !== "tenant" || input.principal.role === "tenant_admin") &&
     isInitializeRequest(parsedBody) &&

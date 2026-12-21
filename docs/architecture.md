@@ -64,7 +64,7 @@ Hosted requests pass through ordered, independently observable gates:
 6. Parse the envelope. Construct a role-specific application for this POST or resolve an
    authorized approval session within session quotas.
 7. Dispatch through the application. In [stateless HTTP mode](stateless-http.md), return JSON
-   and close the per-request application. Only privileged form clients need a retained session.
+   and close the per-request application. Only privileged form clients can opt into a retained approval session.
 8. Deliver the response and emit one completion event when the body closes. Each capacity owner
    releases only after its own response, actual handler, query, or SDK-send obligations settle.
 

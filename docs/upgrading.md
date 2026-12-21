@@ -6,8 +6,10 @@ dependency ranges or packages published in the previous 72 hours.
 ## Installed Murmur upgrades
 
 Hosted MCP switched to [stateless HTTP](stateless-http.md) in 0.21.0.0. Upgrade older
-hooks before relying on hosted inbox checks. Reconnect clients that still send an old
-session ID. A 405 on a standalone GET means the client should stop opening idle streams.
+hooks before relying on hosted inbox checks. Upgrade `murmur admin` or configure
+`X-Murmur-Approval-Session: 1` on dedicated hosted admin connections that require approvals.
+Reconnect clients that still send an old session ID. A 405 on a standalone GET means
+the client should stop opening idle streams.
 
 Call the read-only MCP tool `check_for_upgrades` with an empty object from a standard Murmur
 connection or the local E2E proxy. It compares the running endpoint's four-part version with the

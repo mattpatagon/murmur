@@ -35,7 +35,7 @@ import {
 } from "../src/http-server.js";
 import type { MurmurApplication } from "../src/mcp/murmur-application.js";
 import { readApprovedHostedResponse } from "./support/hosted-human-approval.js";
-import { initialize, post } from "./support/hosted-mcp-harness.js";
+import { post } from "./support/hosted-mcp-harness.js";
 import {
   initializeRequest,
   JsonRpcEnvelopeSchema,
@@ -401,7 +401,7 @@ function approvalControlPlane(
   };
 }
 
-test("only privileged form clients retain sessions and can approve on the active POST", async (): Promise<void> => {
+test("only privileged form clients opting in can retain a session for approval on the active POST", async (): Promise<void> => {
   const operator: HostedTokenSecret = generateTokenSecret("mur_op");
   const worker: HostedTokenSecret = generateTokenSecret("mur");
   const revoked: string[] = [];
@@ -421,20 +421,38 @@ test("only privileged form clients retain sessions and can approve on the active
       expect(await jsonReply(await post(url, operator.secret, null, mutation))).toMatchObject({
         result: { isError: true },
       });
-      const session: string = await initialize(url, operator.secret, "test-admin");
-      const headers: Headers = requestHeaders(session, operator.secret);
-      await expectNoStream(url, headers);
-      const workerSetup: Response = await post(url, worker.secret, null, {
+      const formClient: Record<string, unknown> = {
         id: 1,
         jsonrpc: "2.0",
         method: "initialize",
         params: {
           capabilities: { elicitation: { form: {} } },
-          clientInfo: { name: "test-worker", version: "1.0.0" },
+          clientInfo: { name: "test-host", version: "1.0.0" },
           protocolVersion: LATEST_PROTOCOL_VERSION,
         },
+      };
+      await jsonReply(await post(url, operator.secret, null, formClient));
+      const optIn: (token: string, body: unknown) => Promise<Response> = async (
+        token: string,
+        body: unknown,
+      ): Promise<Response> => {
+        const headers: Headers = requestHeaders(null, token);
+        headers.set("X-Murmur-Approval-Session", "1");
+        return await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+      };
+      await jsonReply(await optIn(worker.secret, formClient));
+      await jsonReply(await optIn(operator.secret, initializeRequest(1)));
+      const init: Response = await optIn(operator.secret, formClient);
+      const session: string | null = init.headers.get("mcp-session-id");
+      await init.text();
+      if (session === null) throw new Error("Missing approval session");
+      const ready: Response = await post(url, operator.secret, session, {
+        jsonrpc: "2.0",
+        method: "notifications/initialized",
       });
-      await jsonReply(workerSetup);
+      expect(ready.status).toBe(202);
+      const headers: Headers = requestHeaders(session, operator.secret);
+      await expectNoStream(url, headers);
       const denied: Response = await post(url, worker.secret, session, mutation);
       expect(denied.status).toBe(404);
       await denied.text();

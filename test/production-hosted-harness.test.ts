@@ -78,6 +78,11 @@ test("agent smoke checks JSON POSTs and GET rejection without session cleanup", 
         "stateless",
       );
       expect(agent.sessionId).toBeNull();
+      expect(
+        fixture.requests.map((r: Request): string | null =>
+          r.headers.get("x-murmur-approval-session"),
+        ),
+      ).toEqual([null, null]);
       await verifyNoIdleStream(agent);
       expect(await productionToolNames(agent)).toEqual([]);
       await closeProductionHarnesses([agent]);
@@ -125,6 +130,11 @@ test("approval sessions also reject a successful idle GET", async (): Promise<vo
         TOKEN,
         "approval-fixture",
       );
+      expect(
+        fixture.requests.map((r: Request): string | null =>
+          r.headers.get("x-murmur-approval-session"),
+        ),
+      ).toEqual(["1", null]);
       await expect(verifyNoIdleStream(harness)).rejects.toThrow("Expected HTTP 405");
       const streamRequest: Request | undefined = fixture.requests.at(-1);
       if (streamRequest === undefined) throw new Error("Missing GET");
