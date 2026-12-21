@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { mcpRequestMetadata } from "../src/http/http-request.js";
 import type { Message } from "../src/domain/models.js";
 import {
   AgentClient,
@@ -117,6 +118,55 @@ test("hooks leave messages unread until the agent calls get_messages", async ():
       verificationStore.close();
     }
   } finally {
+    await server.stop();
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+test("stateless SessionStart dispatches all three reads after registration without waiting on each other", async (): Promise<void> => {
+  const directory: string = mkdtempSync(join(tmpdir(), "murmur-stateless-hook-"));
+  const server: MurmurHttpServer = await startHttpServer({
+    ...testEnvironment(join(directory, "messages.db")),
+    MURMUR_STATELESS_HTTP: "1",
+  });
+  const identity: AgentIdentity = deriveAgentIdentity("codex", directory, {
+    MURMUR_MACHINE_ID: "test-machine",
+    MURMUR_REPOSITORY: "mattpatagon/murmur",
+  });
+  const calls: string[] = [];
+  const barrier: { readonly promise: Promise<void>; readonly resolve: () => void } =
+    Promise.withResolvers<void>();
+  const relay: Bun.Server<undefined> = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (request: Request): Promise<Response> => {
+      const body: string = await request.text();
+      const tool: string | null = mcpRequestMetadata(JSON.parse(body)).tool;
+      if (tool !== null) {
+        calls.push(tool);
+        if (calls.length === 4) barrier.resolve();
+        if (tool !== "register_agent") await barrier.promise;
+      }
+      return await fetch(server.mcpUrl, { method: request.method, headers: request.headers, body });
+    },
+  });
+  try {
+    const summary: InboxSummary = await checkRemoteInbox(identity, {
+      includeNotices: true,
+      timeoutMs: 2_000,
+      token: API_TOKEN,
+      url: new URL("/mcp", relay.url).href,
+    });
+    expect(calls[0]).toBe("register_agent");
+    expect(calls.slice(1).sort()).toEqual([
+      "get_message_history",
+      "get_orchestrator",
+      "list_notices",
+    ]);
+    expect(summary).toMatchObject({ agentGeneration: 1, messageCount: 0, noticeCount: 0 });
+  } finally {
+    barrier.resolve();
+    await relay.stop(true);
     await server.stop();
     rmSync(directory, { force: true, recursive: true });
   }
